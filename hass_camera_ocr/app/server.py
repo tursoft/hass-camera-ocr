@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Camera OCR Add-on Server with Full Admin Interface and Template Matching."""
 
-VERSION = "1.2.55"
+VERSION = "1.2.56"
 
 import os
 import json
@@ -1350,8 +1350,9 @@ class AIService:
 
     @classmethod
     def _call_gemini_flash(cls, image_base64: str, api_key: str = None, model: str = None) -> str:
-        """Call Google Gemini Flash API for OCR extraction."""
+        """Call Google Gemini Flash API for OCR extraction with retry on rate limit."""
         import urllib.request
+        import urllib.error
 
         if not api_key:
             config = cls.load_config()
@@ -1375,16 +1376,26 @@ class AIService:
             }
         }
 
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(data).encode('utf-8'),
-            headers={'Content-Type': 'application/json'},
-            method='POST'
-        )
+        max_retries = 3
+        for attempt in range(max_retries):
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(data).encode('utf-8'),
+                headers={'Content-Type': 'application/json'},
+                method='POST'
+            )
 
-        with urllib.request.urlopen(req, timeout=30) as response:
-            result = json.loads(response.read().decode('utf-8'))
-            return result['candidates'][0]['content']['parts'][0]['text'].strip()
+            try:
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    result = json.loads(response.read().decode('utf-8'))
+                    return result['candidates'][0]['content']['parts'][0]['text'].strip()
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt < max_retries - 1:
+                    wait = (attempt + 1) * 2  # 2s, 4s
+                    logger.warning(f"Gemini Flash rate limited (429), retrying in {wait}s (attempt {attempt + 1}/{max_retries})")
+                    time.sleep(wait)
+                    continue
+                raise
 
     @classmethod
     def _call_ollama(cls, image_base64: str, task: str, api_url: str = None, model: str = None) -> str:

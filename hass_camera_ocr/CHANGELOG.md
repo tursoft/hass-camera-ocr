@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.56] - 2026
+
+### Fixed
+- **Gemini Flash API rate limit handling**: Added retry with exponential backoff (3 attempts, 2s/4s delays) when receiving HTTP 429 Too Many Requests from the Gemini API
+
 ## [1.2.55] - 2026
 
 ### Added
