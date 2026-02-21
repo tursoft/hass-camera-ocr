@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.55] - 2026
+
+### Added
+- **Gemini Flash API provider** (`gemini-flash`): Dedicated Google Gemini Flash model for fast, low-cost OCR extraction. Uses `gemini-2.0-flash` by default with optimized settings (temperature 0, low max tokens) for precise numeric extraction. Requires a Google AI API key
+
 ## [1.2.54] - 2026
 
 ### Added

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Camera OCR Add-on Server with Full Admin Interface and Template Matching."""
 
-VERSION = "1.2.54"
+VERSION = "1.2.55"
 
 import os
 import json
@@ -1081,7 +1081,8 @@ class AIService:
         'aws-textract': 'detect-document-text',
         'mistral-ocr': 'mistral-ocr-latest',
         'huggingface': 'zai-org/GLM-4.5V',
-        'openrouter': 'google/gemini-2.0-flash-001'
+        'openrouter': 'google/gemini-2.0-flash-001',
+        'gemini-flash': 'gemini-2.0-flash'
     }
 
     _config: Optional[AIProviderConfig] = None
@@ -1334,6 +1335,44 @@ class AIService:
                     {'inline_data': {'mime_type': 'image/jpeg', 'data': image_base64}}
                 ]
             }]
+        }
+
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(data).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST'
+        )
+
+        with urllib.request.urlopen(req, timeout=30) as response:
+            result = json.loads(response.read().decode('utf-8'))
+            return result['candidates'][0]['content']['parts'][0]['text'].strip()
+
+    @classmethod
+    def _call_gemini_flash(cls, image_base64: str, api_key: str = None, model: str = None) -> str:
+        """Call Google Gemini Flash API for OCR extraction."""
+        import urllib.request
+
+        if not api_key:
+            config = cls.load_config()
+            api_key = config.api_key
+            model = model or config.model
+
+        model = model or cls.DEFAULT_MODELS['gemini-flash']
+
+        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
+
+        data = {
+            'contents': [{
+                'parts': [
+                    {'text': cls._get_prompt('ocr')},
+                    {'inline_data': {'mime_type': 'image/jpeg', 'data': image_base64}}
+                ]
+            }],
+            'generationConfig': {
+                'maxOutputTokens': 100,
+                'temperature': 0.0
+            }
         }
 
         req = urllib.request.Request(
@@ -3194,7 +3233,7 @@ class CameraProcessor:
                     return ProviderResult(provider='opencv-segments', value=None, raw_text='',
                                          confidence=0, error=str(e))
 
-            elif provider in ['google-vision', 'azure-ocr', 'aws-textract', 'mistral-ocr']:
+            elif provider in ['google-vision', 'azure-ocr', 'aws-textract', 'mistral-ocr', 'gemini-flash']:
                 # Cloud OCR providers
                 _, buffer = cv2.imencode('.jpg', roi_frame)
                 image_base64 = base64.b64encode(buffer).decode('utf-8')
@@ -3212,6 +3251,9 @@ class CameraProcessor:
                     result = AIService._call_aws_textract(image_base64, api_key, config.get('secret_key', ''), region)
                 elif provider == 'mistral-ocr':
                     result = AIService._call_mistral_ocr(image_base64, api_key)
+                elif provider == 'gemini-flash':
+                    model = config.get('model', '')
+                    result = AIService._call_gemini_flash(image_base64, api_key, model or None)
 
                 if result and result != 'none':
                     # Extract numeric value - always positive
@@ -5056,6 +5098,12 @@ def get_ocr_providers():
             'name': 'OpenCV 7-Segment',
             'description': 'Contour-based 7-segment display recognition using pure OpenCV',
             'local': True
+        },
+        'gemini-flash': {
+            'available': True,
+            'name': 'Gemini Flash API',
+            'description': 'Google Gemini Flash model for fast, low-cost OCR extraction',
+            'local': False
         }
     }
     return jsonify(providers)
