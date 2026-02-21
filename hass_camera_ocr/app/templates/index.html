@@ -3800,28 +3800,20 @@
             const previewImg = document.getElementById('preview-image');
             if (currentROI.width > 0 && currentROI.height > 0 && previewImage && previewImg && previewImg.complete) {
                 try {
-                    // Create a temporary canvas to extract the ROI
                     const tempCanvas = document.createElement('canvas');
                     const tempCtx = tempCanvas.getContext('2d');
-
-                    // Get ROI coordinates (already in original image coordinates)
                     const x = Math.round(currentROI.x);
                     const y = Math.round(currentROI.y);
                     const w = Math.round(currentROI.width);
                     const h = Math.round(currentROI.height);
-
-                    // Ensure coordinates are within bounds
                     const safeX = Math.max(0, Math.min(x, previewImage.width - 1));
                     const safeY = Math.max(0, Math.min(y, previewImage.height - 1));
                     const safeW = Math.min(w, previewImage.width - safeX);
                     const safeH = Math.min(h, previewImage.height - safeY);
-
                     if (safeW > 0 && safeH > 0) {
                         tempCanvas.width = safeW;
                         tempCanvas.height = safeH;
                         tempCtx.drawImage(previewImg, safeX, safeY, safeW, safeH, 0, 0, safeW, safeH);
-
-                        // Show immediate preview
                         resultPreview.innerHTML = `<img src="${tempCanvas.toDataURL('image/png')}" style="width: 100%; display: block;">`;
                         resultPreview.style.display = 'block';
                     }
@@ -3832,12 +3824,12 @@
 
             resultValue.textContent = '...';
             resultValue.style.color = 'var(--text-3)';
-            resultRaw.innerHTML = '<div class="loading" style="width: 20px; height: 20px; display: inline-block; vertical-align: middle;"></div> <span style="color: var(--text-3);">Extracting text...</span>';
+            resultRaw.innerHTML = '<div class="loading" style="width: 20px; height: 20px; display: inline-block; vertical-align: middle;"></div> <span style="color: var(--text-3);">Starting extraction...</span>';
             resultConfidence.textContent = '';
             allProvidersEl.style.display = 'none';
             allProvidersEl.innerHTML = '';
+            document.getElementById('add-to-roi-btn').style.display = 'none';
 
-            // currentROI is already in original image coordinates (getMousePos divides by zoomLevel)
             const actualROI = {
                 x: Math.round(currentROI.x),
                 y: Math.round(currentROI.y),
@@ -3846,7 +3838,7 @@
             };
 
             try {
-                const res = await fetch('api/test-extraction', {
+                const res = await fetch('api/test-extraction-stream', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -3856,73 +3848,145 @@
                     })
                 });
 
-                const data = await res.json();
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let providerList = [];
+                let completedProviders = [];
 
-                if (data.success) {
-                    // Store extraction result for saving (with actual coordinates)
-                    lastExtractionResult = {
-                        cameraName: name,
-                        roi: { ...actualROI },
-                        roiPreview: data.roi_preview,
-                        extractedValue: data.value,
-                        confidence: data.confidence
-                    };
+                function renderProviderProgress(providerList, completedProviders, selectedProvider) {
+                    if (providerList.length <= 1 && completedProviders.length === 0) return;
 
-                    // Update ROI preview with processed image from server (if available)
-                    if (data.roi_preview) {
-                        resultPreview.innerHTML = `<img src="data:image/png;base64,${data.roi_preview}" style="width: 100%; display: block;">`;
-                        resultPreview.style.display = 'block';
-                    }
+                    let html = '<div style="font-size: 11px; color: var(--text-3); margin-bottom: 6px; font-weight: 500;">All Provider Results:</div>';
 
-                    // Show best result prominently
-                    resultValue.textContent = data.value !== null ? data.value : '--';
-                    resultRaw.textContent = `Raw: "${data.raw_text || ''}"`;
+                    providerList.forEach(provider => {
+                        const pInfo = PROVIDER_INFO[provider] || { name: provider };
+                        const completed = completedProviders.find(r => r.provider === provider);
+                        const isSelected = selectedProvider && provider === selectedProvider;
 
-                    // Show provider and confidence for best result
-                    const providerName = PROVIDER_INFO[data.selected_provider]?.name || data.selected_provider || 'Tesseract OCR';
-                    resultConfidence.innerHTML = `<strong>${providerName}</strong> • ${(data.confidence || 0).toFixed(1)}% confidence`;
-
-                    resultValue.style.color =
-                        data.confidence > 50 ? 'var(--success)' :
-                        data.confidence > 30 ? 'var(--warning)' : 'var(--error)';
-
-                    // Show all provider results if multiple providers were used
-                    if (data.provider_results && data.provider_results.length > 1) {
-                        let allResultsHtml = '<div style="font-size: 11px; color: var(--text-3); margin-bottom: 6px; font-weight: 500;">All Provider Results:</div>';
-
-                        data.provider_results.forEach(r => {
-                            const pInfo = PROVIDER_INFO[r.provider] || { name: r.provider };
-                            const isSelected = r.provider === data.selected_provider;
-                            const confColor = r.confidence > 50 ? 'var(--success)' : r.confidence > 30 ? 'var(--warning)' : 'var(--error)';
-
-                            allResultsHtml += `
-                                <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; margin: 2px 0; background: ${isSelected ? 'var(--primary-alpha)' : 'var(--bg)'}; border-radius: 4px; font-size: 12px;">
+                        if (completed) {
+                            const confColor = completed.confidence > 50 ? 'var(--success)' : completed.confidence > 30 ? 'var(--warning)' : 'var(--error)';
+                            html += `
+                                <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; margin: 2px 0; background: ${isSelected ? 'var(--primary-alpha)' : 'var(--bg)'}; border-radius: 4px; font-size: 12px; transition: all 0.3s ease;">
                                     <div style="display: flex; align-items: center; gap: 6px;">
                                         <span style="font-weight: ${isSelected ? '600' : '400'};">${pInfo.name}</span>
                                         ${isSelected ? '<span style="color: var(--primary); font-size: 10px;">★ BEST</span>' : ''}
                                     </div>
                                     <div style="display: flex; align-items: center; gap: 8px;">
-                                        <span style="color: ${r.error ? 'var(--error)' : 'var(--text-1)'}; font-weight: 500;">${r.error ? 'Error' : (r.value !== null ? r.value : '--')}</span>
-                                        <span style="color: ${confColor}; font-size: 11px;">${r.confidence ? r.confidence.toFixed(0) + '%' : ''}</span>
+                                        <span style="color: ${completed.error ? 'var(--error)' : 'var(--text-1)'}; font-weight: 500;">${completed.error ? 'Error' : (completed.value !== null ? completed.value : '--')}</span>
+                                        <span style="color: ${confColor}; font-size: 11px;">${completed.confidence ? completed.confidence.toFixed(0) + '%' : ''}</span>
                                     </div>
-                                </div>
-                            `;
-                        });
+                                </div>`;
+                        } else {
+                            html += `
+                                <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; margin: 2px 0; background: var(--bg); border-radius: 4px; font-size: 12px;">
+                                    <div style="display: flex; align-items: center; gap: 6px;">
+                                        <span style="color: var(--text-3);">${pInfo.name}</span>
+                                    </div>
+                                    <div style="display: flex; align-items: center; gap: 6px;">
+                                        <div class="loading" style="width: 14px; height: 14px;"></div>
+                                        <span style="color: var(--text-3); font-size: 11px;">Running...</span>
+                                    </div>
+                                </div>`;
+                        }
+                    });
 
-                        allProvidersEl.innerHTML = allResultsHtml;
-                        allProvidersEl.style.display = 'block';
+                    allProvidersEl.innerHTML = html;
+                    allProvidersEl.style.display = 'block';
+                }
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+
+                    // Parse SSE messages from buffer
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        if (!line.startsWith('data: ')) continue;
+                        const jsonStr = line.substring(6).trim();
+                        if (!jsonStr) continue;
+
+                        try {
+                            const msg = JSON.parse(jsonStr);
+
+                            if (msg.type === 'error') {
+                                lastExtractionResult = null;
+                                resultPreview.style.display = 'none';
+                                resultValue.textContent = 'Error';
+                                resultRaw.textContent = msg.error || 'Unknown error';
+                                resultConfidence.textContent = '';
+                                allProvidersEl.style.display = 'none';
+                                return;
+                            }
+
+                            if (msg.type === 'providers') {
+                                providerList = msg.providers;
+                                const count = providerList.length;
+                                resultRaw.innerHTML = `<div class="loading" style="width: 20px; height: 20px; display: inline-block; vertical-align: middle;"></div> <span style="color: var(--text-3);">Running ${count} provider${count > 1 ? 's' : ''}...</span>`;
+                                renderProviderProgress(providerList, completedProviders, null);
+                            }
+
+                            if (msg.type === 'provider_result') {
+                                const r = msg.result;
+                                completedProviders.push(r);
+                                renderProviderProgress(providerList, completedProviders, null);
+
+                                // Update header with latest result count
+                                const done = completedProviders.length;
+                                const total = providerList.length;
+                                resultRaw.innerHTML = `<div class="loading" style="width: 20px; height: 20px; display: inline-block; vertical-align: middle;"></div> <span style="color: var(--text-3);">${done}/${total} providers complete...</span>`;
+
+                                // Show the best value so far as it streams in
+                                const validResults = completedProviders.filter(r => r.value !== null);
+                                if (validResults.length > 0) {
+                                    const best = validResults.reduce((a, b) => a.confidence > b.confidence ? a : b);
+                                    resultValue.textContent = best.value;
+                                    resultValue.style.color =
+                                        best.confidence > 50 ? 'var(--success)' :
+                                        best.confidence > 30 ? 'var(--warning)' : 'var(--error)';
+                                }
+                            }
+
+                            if (msg.type === 'complete') {
+                                const data = msg;
+
+                                lastExtractionResult = {
+                                    cameraName: name,
+                                    roi: { ...actualROI },
+                                    roiPreview: data.roi_preview,
+                                    extractedValue: data.value,
+                                    confidence: data.confidence
+                                };
+
+                                if (data.roi_preview) {
+                                    resultPreview.innerHTML = `<img src="data:image/png;base64,${data.roi_preview}" style="width: 100%; display: block;">`;
+                                    resultPreview.style.display = 'block';
+                                }
+
+                                resultValue.textContent = data.value !== null ? data.value : '--';
+                                const providerName = PROVIDER_INFO[data.selected_provider]?.name || data.selected_provider || 'Tesseract OCR';
+                                resultRaw.textContent = `Raw: "${data.raw_text || ''}"`;
+                                resultConfidence.innerHTML = `<strong>${providerName}</strong> &bull; ${(data.confidence || 0).toFixed(1)}% confidence`;
+
+                                resultValue.style.color =
+                                    data.confidence > 50 ? 'var(--success)' :
+                                    data.confidence > 30 ? 'var(--warning)' : 'var(--error)';
+
+                                // Final render with best provider highlighted
+                                if (data.provider_results && data.provider_results.length > 1) {
+                                    renderProviderProgress(providerList, data.provider_results, data.selected_provider);
+                                }
+
+                                document.getElementById('add-to-roi-btn').style.display = 'flex';
+                            }
+                        } catch (parseErr) {
+                            console.warn('SSE parse error:', parseErr, jsonStr);
+                        }
                     }
-
-                    // Show Save ROI button on successful extraction
-                    document.getElementById('add-to-roi-btn').style.display = 'flex';
-                } else {
-                    lastExtractionResult = null;
-                    resultPreview.style.display = 'none';
-                    resultValue.textContent = 'Error';
-                    resultRaw.textContent = data.error || 'Unknown error';
-                    resultConfidence.textContent = '';
-                    allProvidersEl.style.display = 'none';
-                    document.getElementById('add-to-roi-btn').style.display = 'none';
                 }
             } catch (e) {
                 console.error('Extraction failed:', e);

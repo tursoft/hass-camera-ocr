@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.57] - 2026
+
+### Added
+- **Live streaming progress for Test Extract**: Provider results now appear one by one as each completes instead of waiting for all providers to finish. Shows a live progress list with spinner for running providers, results for completed ones, and the current best value updating in real time
+
 ## [1.2.56] - 2026
 
 ### Fixed
