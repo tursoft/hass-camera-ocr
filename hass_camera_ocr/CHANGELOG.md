@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.54] - 2026
+
+### Added
+- **OpenCV 7-Segment provider** (`opencv-segments`): Pure OpenCV contour-based recognition for 7-segment digital displays. Detects digit bounding boxes via contour analysis, maps pixel density in 7 segment zones to digits 0-9, includes decimal point detection and fuzzy matching. Zero additional dependencies
+
 ## [1.2.53] - 2026
 
 ### Added
