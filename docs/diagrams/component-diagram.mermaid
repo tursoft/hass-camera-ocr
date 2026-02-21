@@ -9,25 +9,36 @@ graph LR
         AISettings[AI Settings<br/>Provider Config]
     end
 
-    subgraph "Flask API Layer"
-        CameraAPI[Camera API<br/>/api/cameras]
-        ValuesAPI[Values API<br/>/api/values]
-        HistoryAPI[History API<br/>/api/history]
-        CaptureAPI[Capture API<br/>/api/capture]
-        PTZAPI[PTZ API<br/>/api/ptz]
-        TemplateAPI[Template API<br/>/api/templates]
-        DiscoverAPI[Discover API<br/>/api/discover]
-        AIAPI[AI API<br/>/api/ai-config]
-        ROIAPI[Saved ROI API<br/>/api/saved-rois]
+    subgraph "Routes Package"
+        CameraAPI[cameras.py<br/>/api/cameras]
+        ValuesAPI[values.py<br/>/api/values, /api/history]
+        CaptureAPI[capture.py<br/>/api/capture, /api/test-*]
+        PTZAPI[ptz_routes.py<br/>/api/ptz]
+        TemplateAPI[templates_routes.py<br/>/api/templates]
+        DiscoverAPI[discovery_routes.py<br/>/api/discover]
+        AIAPI[ai_routes.py<br/>/api/ai-config]
+        ROIAPI[saved_rois.py<br/>/api/saved-rois]
+        SystemAPI[system.py<br/>/, /api/health]
     end
 
     subgraph "Processing Layer"
-        CameraProcessor[CameraProcessor<br/>Frame Capture<br/>OCR Extraction]
-        TemplateMatcher[TemplateMatcher<br/>ROI Tracking]
-        PTZController[PTZController<br/>ONVIF Commands]
-        AIService[AIService<br/>AI Integration]
-        ONVIFDiscovery[ONVIFDiscovery<br/>WS-Discovery]
-        PortScanner[PortScanner<br/>Network Scan]
+        CameraProcessor[processor.py<br/>CameraProcessor]
+        TemplateMatcher[template_matcher.py<br/>TemplateMatcher]
+        ViewMatcher[view_matcher.py<br/>ViewMatcher]
+        PTZController[ptz_controller.py<br/>PTZController]
+        AIService[ai_service.py<br/>AIService]
+        ONVIFDiscovery[onvif_discovery.py<br/>ONVIFDiscovery]
+        PortScanner[port_scanner.py<br/>PortScanner]
+    end
+
+    subgraph "OCR Providers"
+        ProviderRegistry[__init__.py<br/>PROVIDER_REGISTRY]
+        TesseractP[tesseract_provider]
+        EasyOCRP[easyocr_provider]
+        PaddleOCRP[paddleocr_provider]
+        OpenCVP[opencv_segments]
+        CloudP[cloud_providers]
+        AIP[ai_providers]
     end
 
     subgraph "Storage Layer"
@@ -39,7 +50,6 @@ graph LR
     end
 
     Dashboard --> ValuesAPI
-    Dashboard --> HistoryAPI
     Cameras --> CameraAPI
     LivePreview --> CaptureAPI
     LivePreview --> PTZAPI
@@ -58,6 +68,14 @@ graph LR
     AIAPI --> AIService
     ROIAPI --> CameraProcessor
 
+    CameraProcessor --> ProviderRegistry
+    ProviderRegistry --> TesseractP
+    ProviderRegistry --> EasyOCRP
+    ProviderRegistry --> PaddleOCRP
+    ProviderRegistry --> OpenCVP
+    ProviderRegistry --> CloudP
+    ProviderRegistry --> AIP
+
     CameraProcessor --> CameraConfig
     CameraProcessor --> HistoryStore
     TemplateMatcher --> TemplateStore
@@ -68,3 +86,4 @@ graph LR
     style LivePreview fill:#3498db
     style CameraProcessor fill:#e74c3c
     style AIService fill:#9b59b6
+    style ProviderRegistry fill:#f39c12

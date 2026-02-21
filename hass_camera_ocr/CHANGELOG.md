@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.58] - 2026
+
+### Changed
+- **Modular architecture refactoring**: Split monolithic `server.py` (5,341 lines) into 30+ focused modules across 4 packages:
+  - `config.py` - Constants, paths, logging setup, feature flags
+  - `models.py` - All dataclasses (CameraConfig, ProviderResult, ExtractedValue, etc.)
+  - `ocr_providers/` - OCR provider registry with 7 provider files (tesseract, easyocr, paddleocr, opencv-segments, ml, cloud, ai)
+  - `services/` - AIService, MLService, TemplateMatcher, ViewMatcher, HomeAssistantIntegration
+  - `discovery/` - ONVIFDiscovery, PortScanner, PTZController
+  - `processor.py` - CameraProcessor class (core processing loop)
+  - `routes/` - 11 route files organized by domain (cameras, values, capture, templates, views, discovery, AI, ML, PTZ, system, saved ROIs)
+  - `server.py` - Thin entry point (~30 lines)
+- No functional changes - all 40+ API endpoints, OCR providers, and behavior remain identical
+- Provider registry pattern: all OCR providers share a unified `run(roi_frame, camera, config, preprocess_fn) -> ProviderResult` interface
+
 ## [1.2.57] - 2026
 
 ### Added
