@@ -24,7 +24,7 @@ from config import (
 from models import CameraConfig, ProviderResult, ExtractedValue
 from services.template_matcher import TemplateMatcher
 from services.view_matcher import ViewMatcher
-from services.ai_service import AIService
+from services.ai_services import AIService
 from services.ml_service import MLService
 from services.ha_integration import HomeAssistantIntegration
 from ocr_providers import PROVIDER_REGISTRY

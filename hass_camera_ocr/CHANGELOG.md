@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.61] - 2026
+
+### Changed
+- **Modular refactoring of AI services and OCR providers**: Split 3 large files into per-provider modules:
+  - `services/ai_service.py` (817 lines) → `services/ai_services/` package with 16 files (constants.py + 14 standalone service functions + __init__.py)
+  - `ocr_providers/cloud_providers.py` → `ocr_providers/cloud_providers/` package with 9 files (_common.py + 7 provider modules + __init__.py)
+  - `ocr_providers/ai_providers.py` → `ocr_providers/ai_providers/` package with 9 files (_common.py + 7 provider modules + __init__.py)
+- Shared utilities extracted to `_common.py` (encode_frame, make_result, make_error) to avoid duplication
+- AIService class preserved with backward-compatible `_call_*` classmethods delegating to standalone functions
+- No functional changes — all APIs, provider interfaces, and behavior remain identical
+
 ## [1.2.60] - 2026
 
 ### Added

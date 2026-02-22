@@ -7,7 +7,7 @@ import cv2
 from flask import jsonify, request
 
 from models import AIProviderConfig, CameraConfig
-from services.ai_service import AIService
+from services.ai_services import AIService
 
 
 def register_ai_routes(app, processor):
