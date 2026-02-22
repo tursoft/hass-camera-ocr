@@ -66,6 +66,7 @@ PROVIDER_REGISTRY = {
     'mistral-ocr': cloud_providers.run_mistral_ocr,
     'gemini-flash': cloud_providers.run_gemini_flash,
     'ocr-space': cloud_providers.run_ocr_space,
+    'mindee': cloud_providers.run_mindee,
     # AI vision providers
     'openai': ai_providers.run_openai,
     'anthropic': ai_providers.run_anthropic,

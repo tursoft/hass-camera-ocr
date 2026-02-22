@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.60] - 2026
+
+### Added
+- **Mindee OCR provider** (`mindee`): Document parsing API with powerful OCR extraction. Uses V1 synchronous `/predict` endpoint with multipart form-data upload. Default product: `invoices/v4` (configurable via model). Auth: `Authorization: Token` header. Requires a Mindee API key from https://developers.mindee.com
+
 ## [1.2.59] - 2026
 
 ### Added

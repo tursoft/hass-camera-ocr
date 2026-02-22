@@ -32,7 +32,8 @@ class AIService:
         'huggingface': 'zai-org/GLM-4.5V',
         'openrouter': 'google/gemini-2.0-flash-001',
         'gemini-flash': 'gemini-2.0-flash',
-        'ocr-space': 'engine2'
+        'ocr-space': 'engine2',
+        'mindee': 'invoices/v4'
     }
 
     _config: Optional[AIProviderConfig] = None
@@ -655,6 +656,73 @@ class AIService:
                 numbers = re.findall(r'[-+]?\d*\.?\d+', full_text)
                 if numbers:
                     return numbers[0]
+            return 'none'
+
+    @classmethod
+    def _call_mindee(cls, image_base64: str, api_key: str = None, model: str = None) -> str:
+        """Call Mindee OCR API (V1 synchronous predict endpoint)."""
+        import urllib.request
+
+        if not api_key:
+            config = cls.load_config()
+            api_key = config.api_key
+            model = model or config.model
+
+        model = model or cls.DEFAULT_MODELS['mindee']
+
+        url = f'https://api.mindee.net/v1/products/mindee/{model}/predict'
+
+        # Decode base64 image to raw bytes for multipart upload
+        image_bytes = base64.b64decode(image_base64)
+
+        # Build multipart/form-data manually
+        boundary = '----MindeeOCRBoundary'
+        body = (
+            f'--{boundary}\r\n'
+            f'Content-Disposition: form-data; name="document"; filename="image.jpg"\r\n'
+            f'Content-Type: image/jpeg\r\n\r\n'
+        ).encode('utf-8') + image_bytes + f'\r\n--{boundary}--\r\n'.encode('utf-8')
+
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                'Authorization': f'Token {api_key}',
+                'Content-Type': f'multipart/form-data; boundary={boundary}'
+            },
+            method='POST'
+        )
+
+        with urllib.request.urlopen(req, timeout=30) as response:
+            result = json.loads(response.read().decode('utf-8'))
+
+            # Try to extract text from OCR results
+            all_text = []
+
+            # Method 1: Full text from OCR engine (mvision)
+            ocr_data = result.get('document', {}).get('ocr', {})
+            for engine_key, engine_data in ocr_data.items():
+                for page in engine_data.get('pages', []):
+                    for word in page.get('all_words', []):
+                        all_text.append(word.get('text', ''))
+
+            # Method 2: Try prediction fields for numeric values
+            if not all_text:
+                pages = result.get('document', {}).get('inference', {}).get('pages', [])
+                for page in pages:
+                    prediction = page.get('prediction', {})
+                    for field_name, field_val in prediction.items():
+                        if isinstance(field_val, dict) and field_val.get('value') is not None:
+                            all_text.append(str(field_val['value']))
+                        elif isinstance(field_val, list):
+                            for item in field_val:
+                                if isinstance(item, dict) and item.get('value') is not None:
+                                    all_text.append(str(item['value']))
+
+            full_text = ' '.join(all_text).strip()
+            numbers = re.findall(r'[-+]?\d*\.?\d+', full_text)
+            if numbers:
+                return numbers[0]
             return 'none'
 
     @classmethod

@@ -71,6 +71,12 @@ def register_system_routes(app, processor):
                 'name': 'OCR.space',
                 'description': 'Free/paid cloud OCR API with multiple engines, good for displays and meters',
                 'local': False
+            },
+            'mindee': {
+                'available': True,
+                'name': 'Mindee',
+                'description': 'Document parsing API with powerful OCR, good for structured text and numbers',
+                'local': False
             }
         }
         return jsonify(providers)

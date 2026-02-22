@@ -2538,7 +2538,8 @@
                     'google-vision': 'Google Vision',
                     'azure-ocr': 'Azure OCR',
                     'aws-textract': 'AWS Textract',
-                    'ocr-space': 'OCR.space'
+                    'ocr-space': 'OCR.space',
+                    'mindee': 'Mindee'
                 };
                 providerResultsHtml = `
                     <div class="history-detail-item full-width" style="margin-top: 12px;">
@@ -4548,7 +4549,8 @@
                 'google-vision': 'Google Vision',
                 'azure-ocr': 'Azure OCR',
                 'aws-textract': 'AWS Textract',
-                'ocr-space': 'OCR.space'
+                'ocr-space': 'OCR.space',
+                'mindee': 'Mindee'
             };
 
             const time = roiData.timestamp ? new Date(roiData.timestamp * 1000).toLocaleString() : '--';
@@ -4682,7 +4684,8 @@
                 'google-vision': 'Google Vision',
                 'azure-ocr': 'Azure OCR',
                 'aws-textract': 'AWS Textract',
-                'ocr-space': 'OCR.space'
+                'ocr-space': 'OCR.space',
+                'mindee': 'Mindee'
             };
 
             const camera = cameras[name] || {};
@@ -5618,7 +5621,8 @@
             'google-vision': { name: 'Google Cloud Vision', needsKey: true, needsUrl: false, local: false },
             'azure-ocr': { name: 'Azure Computer Vision', needsKey: true, needsUrl: true, local: false },
             'aws-textract': { name: 'AWS Textract', needsKey: true, needsUrl: false, needsRegion: true, local: false },
-            'ocr-space': { name: 'OCR.space', needsKey: true, needsUrl: false, local: false }
+            'ocr-space': { name: 'OCR.space', needsKey: true, needsUrl: false, local: false },
+            'mindee': { name: 'Mindee', needsKey: true, needsUrl: false, local: false }
         };
 
         let currentProviders = [];
