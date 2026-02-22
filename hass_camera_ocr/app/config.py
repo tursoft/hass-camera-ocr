@@ -4,7 +4,7 @@ import os
 import logging
 from pathlib import Path
 
-VERSION = "1.2.58"
+VERSION = "1.2.59"
 
 # Configure logging early so it's available for optional imports
 log_level = os.environ.get('LOG_LEVEL', 'info').upper()

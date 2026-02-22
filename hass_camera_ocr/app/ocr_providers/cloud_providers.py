@@ -1,4 +1,4 @@
-"""Cloud OCR providers: google-vision, azure-ocr, aws-textract, mistral-ocr, gemini-flash."""
+"""Cloud OCR providers: google-vision, azure-ocr, aws-textract, mistral-ocr, gemini-flash, ocr-space."""
 
 import re
 import base64
@@ -32,6 +32,9 @@ def run(roi_frame, camera, provider_config, preprocess_fn, provider_name='google
         elif provider_name == 'gemini-flash':
             model = config.get('model', '')
             result = AIService._call_gemini_flash(image_base64, api_key, model or None)
+        elif provider_name == 'ocr-space':
+            engine = config.get('engine', '2')
+            result = AIService._call_ocr_space(image_base64, api_key, engine)
         else:
             return ProviderResult(provider=provider_name, value=None, raw_text='',
                                  confidence=0, error=f'Unknown cloud provider: {provider_name}')
@@ -63,3 +66,6 @@ def run_mistral_ocr(roi_frame, camera, provider_config, preprocess_fn):
 
 def run_gemini_flash(roi_frame, camera, provider_config, preprocess_fn):
     return run(roi_frame, camera, provider_config, preprocess_fn, 'gemini-flash')
+
+def run_ocr_space(roi_frame, camera, provider_config, preprocess_fn):
+    return run(roi_frame, camera, provider_config, preprocess_fn, 'ocr-space')

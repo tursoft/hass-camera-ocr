@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.59] - 2026
+
+### Added
+- **OCR.space provider** (`ocr-space`): Cloud OCR API with multiple engines (Engine 1, 2, 3). Uses form-encoded POST to `api.ocr.space/parse/image` with auto-scaling and table detection enabled. Free tier: 500 requests/day. Requires an API key from https://ocr.space
+
 ## [1.2.58] - 2026
 
 ### Changed

@@ -65,6 +65,7 @@ PROVIDER_REGISTRY = {
     'aws-textract': cloud_providers.run_aws_textract,
     'mistral-ocr': cloud_providers.run_mistral_ocr,
     'gemini-flash': cloud_providers.run_gemini_flash,
+    'ocr-space': cloud_providers.run_ocr_space,
     # AI vision providers
     'openai': ai_providers.run_openai,
     'anthropic': ai_providers.run_anthropic,

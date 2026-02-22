@@ -65,6 +65,12 @@ def register_system_routes(app, processor):
                 'name': 'Gemini Flash API',
                 'description': 'Google Gemini Flash model for fast, low-cost OCR extraction',
                 'local': False
+            },
+            'ocr-space': {
+                'available': True,
+                'name': 'OCR.space',
+                'description': 'Free/paid cloud OCR API with multiple engines, good for displays and meters',
+                'local': False
             }
         }
         return jsonify(providers)

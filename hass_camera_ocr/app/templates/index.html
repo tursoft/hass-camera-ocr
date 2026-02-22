@@ -2537,7 +2537,8 @@
                     'ollama': 'Ollama',
                     'google-vision': 'Google Vision',
                     'azure-ocr': 'Azure OCR',
-                    'aws-textract': 'AWS Textract'
+                    'aws-textract': 'AWS Textract',
+                    'ocr-space': 'OCR.space'
                 };
                 providerResultsHtml = `
                     <div class="history-detail-item full-width" style="margin-top: 12px;">
@@ -4546,7 +4547,8 @@
                 'ollama': 'Ollama',
                 'google-vision': 'Google Vision',
                 'azure-ocr': 'Azure OCR',
-                'aws-textract': 'AWS Textract'
+                'aws-textract': 'AWS Textract',
+                'ocr-space': 'OCR.space'
             };
 
             const time = roiData.timestamp ? new Date(roiData.timestamp * 1000).toLocaleString() : '--';
@@ -4679,7 +4681,8 @@
                 'ollama': 'Ollama',
                 'google-vision': 'Google Vision',
                 'azure-ocr': 'Azure OCR',
-                'aws-textract': 'AWS Textract'
+                'aws-textract': 'AWS Textract',
+                'ocr-space': 'OCR.space'
             };
 
             const camera = cameras[name] || {};
@@ -5614,7 +5617,8 @@
             'custom': { name: 'Custom API', needsKey: true, needsUrl: true, local: false },
             'google-vision': { name: 'Google Cloud Vision', needsKey: true, needsUrl: false, local: false },
             'azure-ocr': { name: 'Azure Computer Vision', needsKey: true, needsUrl: true, local: false },
-            'aws-textract': { name: 'AWS Textract', needsKey: true, needsUrl: false, needsRegion: true, local: false }
+            'aws-textract': { name: 'AWS Textract', needsKey: true, needsUrl: false, needsRegion: true, local: false },
+            'ocr-space': { name: 'OCR.space', needsKey: true, needsUrl: false, local: false }
         };
 
         let currentProviders = [];
