@@ -15,6 +15,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import slugify
 
 from .const import (
@@ -42,12 +43,13 @@ from .const import (
     ATTR_LAST_FRAME_TIME,
     ATTR_CAMERA_NAME,
 )
-from .camera_processor import CameraProcessor
+from .camera_processor import CameraProcessor, redact_url
 from .ocr_engine import OCREngine
 
 _LOGGER = logging.getLogger(__name__)
 
-SCAN_INTERVAL = timedelta(seconds=30)
+# Each entity schedules itself with its configured scan_interval (see async_added_to_hass);
+# a platform-wide SCAN_INTERVAL would ignore the per-camera setting.
 
 
 async def async_setup_entry(
@@ -56,7 +58,13 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the sensor platform."""
-    config = entry.data
+    # Options saved by the options flow override the values from the initial setup
+    config = {**entry.data, **entry.options}
+
+    def as_int(key: str, default: int) -> int:
+        # NumberSelector stores floats (578.0); numpy slicing and round() need ints
+        value = config.get(key)
+        return default if value in (None, "") else int(value)
 
     # Create the sensor entity
     sensor = CameraDataExtractorSensor(
@@ -68,22 +76,25 @@ async def async_setup_entry(
         password=config.get(CONF_PASSWORD),
         value_name=config.get(CONF_VALUE_NAME, "Value"),
         unit_of_measurement=config.get(CONF_UNIT_OF_MEASUREMENT),
-        scan_interval=config.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-        roi_x=config.get(CONF_ROI_X, DEFAULT_ROI_X),
-        roi_y=config.get(CONF_ROI_Y, DEFAULT_ROI_Y),
-        roi_width=config.get(CONF_ROI_WIDTH, DEFAULT_ROI_WIDTH),
-        roi_height=config.get(CONF_ROI_HEIGHT, DEFAULT_ROI_HEIGHT),
-        decimal_places=config.get(CONF_DECIMAL_PLACES, DEFAULT_DECIMAL_PLACES),
+        scan_interval=as_int(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        roi_x=as_int(CONF_ROI_X, DEFAULT_ROI_X),
+        roi_y=as_int(CONF_ROI_Y, DEFAULT_ROI_Y),
+        roi_width=as_int(CONF_ROI_WIDTH, DEFAULT_ROI_WIDTH),
+        roi_height=as_int(CONF_ROI_HEIGHT, DEFAULT_ROI_HEIGHT),
+        decimal_places=as_int(CONF_DECIMAL_PLACES, DEFAULT_DECIMAL_PLACES),
         preprocessing=config.get(CONF_PREPROCESSING, DEFAULT_PREPROCESSING),
     )
 
-    async_add_entities([sensor], True)
+    # No update_before_add: an RTSP capture can take seconds and would stall setup.
+    # The entity requests its first reading itself once it is added.
+    async_add_entities([sensor])
 
 
 class CameraDataExtractorSensor(SensorEntity):
     """Sensor entity for extracting data from camera streams."""
 
     _attr_has_entity_name = True
+    _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
@@ -140,8 +151,10 @@ class CameraDataExtractorSensor(SensorEntity):
         self._available = True
 
         # Processors
-        self._camera_processor: CameraProcessor | None = None
-        self._ocr_engine: OCREngine | None = None
+        self._camera_processor: CameraProcessor | None = CameraProcessor(
+            stream_url, username, password
+        )
+        self._ocr_engine: OCREngine | None = OCREngine(decimal_places=decimal_places)
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -169,7 +182,9 @@ class CameraDataExtractorSensor(SensorEntity):
             "roi_width": self._roi[2],
             "roi_height": self._roi[3],
             "preprocessing": self._preprocessing,
-            "stream_url": self._stream_url,
+            "scan_interval": self._scan_interval,
+            # State attributes are visible to every HA user and stored in the recorder
+            "stream_url": redact_url(self._stream_url),
         }
 
     @property
@@ -179,17 +194,24 @@ class CameraDataExtractorSensor(SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         """Run when entity is added to hass."""
-        # Initialize processors
-        self._camera_processor = CameraProcessor(
-            self._stream_url, self._username, self._password
-        )
-        self._ocr_engine = OCREngine(decimal_places=self._decimal_places)
-
         # Store entity_id in hass data for service calls
         self.hass.data[DOMAIN][self._entry_id] = {
             **self.hass.data[DOMAIN].get(self._entry_id, {}),
             "entity_id": self.entity_id,
         }
+
+        interval = max(int(self._scan_interval or DEFAULT_SCAN_INTERVAL), 1)
+        self.async_on_remove(
+            async_track_time_interval(
+                self.hass, self._async_scheduled_update, timedelta(seconds=interval)
+            )
+        )
+        # First reading now instead of one full interval later
+        self.async_schedule_update_ha_state(force_refresh=True)
+
+    async def _async_scheduled_update(self, _now: datetime | None = None) -> None:
+        """Refresh the reading on the configured interval."""
+        await self.async_update_ha_state(force_refresh=True)
 
     async def async_will_remove_from_hass(self) -> None:
         """Run when entity is being removed."""
@@ -210,6 +232,7 @@ class CameraDataExtractorSensor(SensorEntity):
                 entry_data.get(CONF_ROI_WIDTH, self._roi[2]),
                 entry_data.get(CONF_ROI_HEIGHT, self._roi[3]),
             )
+            new_roi = tuple(int(v) for v in new_roi)
             if new_roi != self._roi:
                 self._roi = new_roi
                 _LOGGER.debug("ROI updated to %s", self._roi)

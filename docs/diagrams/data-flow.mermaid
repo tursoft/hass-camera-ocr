@@ -3,11 +3,26 @@ sequenceDiagram
     participant User
     participant WebUI
     participant Flask
+    participant Proc as CameraProcessor<br/>run_loop
     participant CV as OpenCV
-    participant OCR as Tesseract
+    participant OCR as OCR providers
     participant AI as AI Service
     participant Camera as IP Camera
     participant Storage
+    participant HA as Home Assistant
+
+    %% Background reading (the boiler sensor), every scan_interval
+    loop every scan_interval, per enabled camera
+        Proc->>Camera: Capture frame (RTSP over TCP / HTTP snapshot)
+        Camera-->>Proc: Frame
+        Proc->>CV: Crop ROI, preprocess
+        CV->>OCR: Run each configured provider
+        Note over OCR: opencv-segments votes over<br/>auto / threshold / invert
+        OCR-->>Proc: ProviderResults (value, confidence)
+        Note over Proc: Best result: in min/max range first,<br/>then highest confidence
+        Proc->>Storage: Append to history (last 20)
+        Proc->>HA: POST /core/api/states via Supervisor<br/>(device_class from unit, state_class measurement)
+    end
 
     %% Camera Capture Flow
     User->>WebUI: Request Live Preview

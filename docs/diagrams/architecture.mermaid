@@ -3,6 +3,12 @@ graph TB
     subgraph "Home Assistant"
         HA[Home Assistant Core]
         Ingress[Ingress Proxy]
+        Supervisor[Supervisor API<br/>/core/api/states]
+        HASensors[sensor.camera_ocr_*<br/>_value / _text / _confidence]
+        subgraph "Custom Integration (optional)"
+            IntSensor[sensor.py<br/>SensorEntity, own scan_interval]
+            IntOCR[ocr_engine.py<br/>pytesseract]
+        end
     end
 
     subgraph "Camera OCR Add-on"
@@ -31,14 +37,14 @@ graph TB
             Tesseract[tesseract_provider]
             EasyOCR[easyocr_provider]
             PaddleOCR[paddleocr_provider]
-            OpenCVSeg[opencv_segments]
+            OpenCVSeg[opencv_segments<br/>7-segment, votes over<br/>auto/threshold/invert]
             ML[ml_provider]
             CloudOCR[cloud_providers<br/>Google Vision, Azure,<br/>AWS, Mistral, Gemini]
             AIOCR[ai_providers<br/>OpenAI, Anthropic,<br/>Google, Ollama, etc.]
         end
 
         subgraph "Services Package"
-            AIService[ai_service.py]
+            AIService[ai_services/<br/>one module per provider]
             MLService[ml_service.py]
             HAInteg[ha_integration.py]
         end
@@ -94,6 +100,9 @@ graph TB
     AIOCR --> AIService
     ML --> MLService
     Processor --> HAInteg
+    HAInteg -->|POST states every scan| Supervisor
+    Supervisor --> HASensors
+    HASensors --> HA
 
     OtherRoutes --> ONVIF
     OtherRoutes --> PortScan
@@ -108,8 +117,12 @@ graph TB
 
     Processor --> IPCam
     ONVIF --> ONVIFCam
+    IntSensor --> IntOCR
+    IntSensor -->|RTSP/HTTP| IPCam
 
     style Flask fill:#4a90d9
     style Processor fill:#e74c3c
     style AIService fill:#9b59b6
     style Config fill:#27ae60
+    style HASensors fill:#27ae60
+    style IntSensor fill:#7f8c8d

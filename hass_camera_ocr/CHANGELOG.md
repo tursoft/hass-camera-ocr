@@ -1,5 +1,56 @@
 # Changelog
 
+## [1.2.62] - 2026
+
+### Fixed - add-on OCR (boiler 7-segment display)
+- **`opencv-segments` rewritten**. Each fix targets a misread or failure the new tests reproduced:
+  - A narrow "1" was dropped: "18" was read as "8", "61" as "6".
+  - The "°C" glyph was read as a digit: "58°C" became "580".
+  - A small "0" was read as "8": "70" became "78".
+  - Noise was taken for a decimal point.
+  - A single digit, or digits in a tight ROI, were rejected.
+  - Light-on-dark (LED) displays were blanked by white padding.
+  - An ROI that included part of the panel bezel produced no reading at all.
+- **How the recognizer works now**:
+  - normalizes polarity so the digits are always the minority pixels;
+  - crops to the backlit LCD window when the ROI includes some bezel;
+  - drops components that touch the ROI border;
+  - filters digits by height, which keeps "°C" out;
+  - detects a "1" by its width relative to the other digits;
+  - accepts a decimal point only on the baseline, between digits;
+  - votes across the auto/threshold/invert preprocessing variants.
+- **Preprocessing** pads with replicated edge pixels instead of white.
+- **`extract_value` no longer modifies the camera's provider list.** It used to append the AI provider to the saved config on every read.
+- **AI provider answers**: comma decimals ("45,5") are parsed. "none" or an answer with no number now gives no value with confidence 0, instead of confidence 90.
+- **HTTP snapshot errors** report the real status code. A failed `requests` Response is falsy, so the code was always shown as "unknown".
+- **Credentials**: camera usernames and passwords embedded in stream URLs no longer appear in logs.
+- **HA sensors pushed by the add-on**:
+  - `device_class` was set to the invalid value `measurement`. It is now derived from the unit: °C/°F/K → temperature; bar/psi/Pa → pressure; V, A, W also mapped.
+  - `state_class: measurement` is set, so HA records long-term statistics.
+
+### Fixed - custom integration
+- **The integration failed to load.** `DiscoveryView` did not subclass `HomeAssistantView`, so `register_view()` raised in `async_setup`.
+- **No values ever appeared for an entry created in the UI.** The config flow's number fields store floats (`578.0`), which broke ROI slicing and `round()`.
+- **The options flow crashed.** It assigned the read-only `config_entry`.
+- **Saved options were ignored.** The entry now reloads when its options change.
+- **Polling**:
+  - The configured scan interval is honored; it was fixed at 30 s.
+  - The first reading arrives right after setup instead of one interval later.
+- **ROI changes from the `update_roi` / `use_template` services** are saved to the entry options, so they survive a restart.
+- **Credentials**: the `stream_url` attribute no longer shows credentials.
+- **`manifest.json`** declares its `http` and `frontend` dependencies.
+
+### Added
+- **Unit tests** (166 in total):
+  - `tests/addon` (137): the 7-segment recognizer, processor, capture, HA push, AI parsing, and Flask routes. Includes a synthetic boiler-frame robustness sweep: 76 temperatures × 7 degraded conditions, zero misreads.
+  - `tests/integration` (29): the integration inside a real Home Assistant core via `pytest-homeassistant-custom-component`.
+- **CI** runs both suites (add-on on Python 3.11, integration on Python 3.14) and they must pass before images are built. Before this, the test job was only an import check with `continue-on-error`.
+
+### Changed
+- **CLAUDE.md** rewritten for the current modular architecture. Project rules are now in `.claude/rules/` (release, testing, OCR pipeline, HA integration, security).
+- **Diagrams** now show the periodic read-and-push flow and the custom integration.
+- **`scripts/bump-version.ps1`** also bumps `app/config.py`.
+
 ## [1.2.61] - 2026
 
 ### Changed

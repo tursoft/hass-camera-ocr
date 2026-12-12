@@ -223,15 +223,13 @@ class CameraDataExtractorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         config_entry: config_entries.ConfigEntry,
     ) -> config_entries.OptionsFlow:
         """Create the options flow."""
-        return CameraDataExtractorOptionsFlow(config_entry)
+        # OptionsFlow.config_entry is a read-only property provided by Home Assistant;
+        # assigning it in __init__ raises AttributeError on current HA versions.
+        return CameraDataExtractorOptionsFlow()
 
 
 class CameraDataExtractorOptionsFlow(config_entries.OptionsFlow):
     """Handle options flow for Camera Data Extractor."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        """Initialize options flow."""
-        self.config_entry = config_entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -240,7 +238,7 @@ class CameraDataExtractorOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current = self.config_entry.data
+        current = {**self.config_entry.data, **self.config_entry.options}
 
         data_schema = vol.Schema(
             {

@@ -1,0 +1,8 @@
+# Add-on test suite (tests/addon) - run on Python 3.11, the add-on image's Python (Alpine 3.18)
+pytest>=8
+flask
+flask-cors
+numpy
+opencv-python-headless
+pytesseract
+requests

@@ -7,6 +7,16 @@ from typing import Optional
 
 from config import logger
 
+# Units with an unambiguous Home Assistant sensor device class. Other units get no device
+# class; every numeric reading is still a "measurement" so HA keeps long-term statistics.
+UNIT_DEVICE_CLASSES = {
+    '°C': 'temperature', '°F': 'temperature', 'K': 'temperature',
+    'bar': 'pressure', 'mbar': 'pressure', 'psi': 'pressure', 'Pa': 'pressure', 'hPa': 'pressure', 'kPa': 'pressure',
+    'V': 'voltage', 'mV': 'voltage',
+    'A': 'current', 'mA': 'current',
+    'W': 'power', 'kW': 'power',
+}
+
 
 class HomeAssistantIntegration:
     """Integration with Home Assistant to expose sensor entities."""
@@ -53,20 +63,21 @@ class HomeAssistantIntegration:
             # Update numeric value sensor
             value_entity_id = f"sensor.camera_ocr_{sanitized_name}_value"
             value_state = str(value) if value is not None else "unknown"
-            value_data = {
-                'state': value_state,
-                'attributes': {
-                    'friendly_name': f"{camera_name} OCR Value",
-                    'unit_of_measurement': unit,
-                    'device_class': 'measurement' if unit else None,
-                    'confidence': round(confidence, 1) if confidence else 0,
-                    'raw_text': raw_text,
-                    'camera_name': camera_name,
-                    'error': error,
-                    'video_description': video_description,
-                    'icon': 'mdi:numeric'
-                }
+            value_attributes = {
+                'friendly_name': f"{camera_name} OCR Value",
+                'unit_of_measurement': unit,
+                'state_class': 'measurement',
+                'confidence': round(confidence, 1) if confidence else 0,
+                'raw_text': raw_text,
+                'camera_name': camera_name,
+                'error': error,
+                'video_description': video_description,
+                'icon': 'mdi:numeric'
             }
+            device_class = UNIT_DEVICE_CLASSES.get(unit)
+            if device_class:
+                value_attributes['device_class'] = device_class
+            value_data = {'state': value_state, 'attributes': value_attributes}
 
             req = urllib.request.Request(
                 f"{cls.SUPERVISOR_API}/states/{value_entity_id}",

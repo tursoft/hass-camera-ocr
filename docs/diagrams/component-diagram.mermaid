@@ -26,7 +26,8 @@ graph LR
         TemplateMatcher[template_matcher.py<br/>TemplateMatcher]
         ViewMatcher[view_matcher.py<br/>ViewMatcher]
         PTZController[ptz_controller.py<br/>PTZController]
-        AIService[ai_service.py<br/>AIService]
+        AIService[ai_services/<br/>AIService]
+        HAIntegration[ha_integration.py<br/>Supervisor push]
         ONVIFDiscovery[onvif_discovery.py<br/>ONVIFDiscovery]
         PortScanner[port_scanner.py<br/>PortScanner]
     end
@@ -36,7 +37,7 @@ graph LR
         TesseractP[tesseract_provider]
         EasyOCRP[easyocr_provider]
         PaddleOCRP[paddleocr_provider]
-        OpenCVP[opencv_segments]
+        OpenCVP[opencv_segments<br/>7-segment recognizer]
         CloudP[cloud_providers]
         AIP[ai_providers]
     end
@@ -77,6 +78,8 @@ graph LR
     ProviderRegistry --> AIP
 
     CameraProcessor --> CameraConfig
+    CameraProcessor --> HAIntegration
+    HAIntegration --> HAStates[(HA states<br/>sensor.camera_ocr_*)]
     CameraProcessor --> HistoryStore
     TemplateMatcher --> TemplateStore
     AIService --> AIConfigStore

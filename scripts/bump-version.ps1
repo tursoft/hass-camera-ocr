@@ -34,6 +34,12 @@ $manifestContent = Get-Content $manifestPath -Raw
 $manifestContent = $manifestContent -replace "`"version`":\s*`"$currentVersion`"", "`"version`": `"$newVersion`""
 Set-Content $manifestPath $manifestContent -NoNewline
 
+# Update the add-on's runtime VERSION constant
+$appConfigPath = "$PSScriptRoot\..\hass_camera_ocr\app\config.py"
+$appConfigContent = Get-Content $appConfigPath -Raw
+$appConfigContent = $appConfigContent -replace "VERSION = `"$currentVersion`"", "VERSION = `"$newVersion`""
+Set-Content $appConfigPath $appConfigContent -NoNewline
+
 # Update README.md badge
 $readmePath = "$PSScriptRoot\..\README.md"
 $readmeContent = Get-Content $readmePath -Raw
@@ -52,6 +58,7 @@ Set-Content $changelogPath $changelogContent -NoNewline
 Write-Host "Updated files:" -ForegroundColor Green
 Write-Host "  - hass_camera_ocr/config.yaml"
 Write-Host "  - custom_components/hass_camera_ocr/manifest.json"
+Write-Host "  - hass_camera_ocr/app/config.py"
 Write-Host "  - README.md"
 Write-Host "  - hass_camera_ocr/CHANGELOG.md"
 

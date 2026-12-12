@@ -131,4 +131,6 @@ dmypy.json
 Thumbs.db
 ehthumbs.db
 Desktop.ini
-.claude/
+# Claude Code: local settings stay private, project rules are shared
+.claude/*
+!.claude/rules/

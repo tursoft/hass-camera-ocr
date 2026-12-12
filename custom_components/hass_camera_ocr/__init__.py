@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -44,32 +45,6 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         _LOGGER.info("Registered Camera Data Extractor API endpoints")
 
     # Register discovery API
-    from .discovery import discover_cameras, CameraDiscovery
-
-    async def handle_discover(request):
-        """Handle camera discovery API request."""
-        from aiohttp import web
-        try:
-            discovery = CameraDiscovery()
-            cameras = await discovery.discover(timeout=10.0)
-            return web.json_response({
-                "success": True,
-                "cameras": [
-                    {
-                        "ip": cam.ip,
-                        "port": cam.port,
-                        "name": cam.name,
-                        "manufacturer": cam.manufacturer,
-                        "model": cam.model,
-                        "streams": cam.streams[:5] if cam.streams else [],
-                    }
-                    for cam in cameras
-                ],
-            })
-        except Exception as ex:
-            _LOGGER.error("Discovery error: %s", ex)
-            return web.json_response({"error": str(ex)}, status=500)
-
     hass.http.register_view(DiscoveryView(hass))
 
     # Register panel
@@ -85,8 +60,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     return True
 
 
-class DiscoveryView:
-    """Discovery API view."""
+class DiscoveryView(HomeAssistantView):
+    """Discovery API view.
+
+    Must subclass HomeAssistantView: hass.http.register_view() calls view.register(),
+    which a plain class does not have, and that made the whole integration fail to load.
+    """
 
     url = "/api/hass_camera_ocr/discover"
     name = "api:hass_camera_ocr:discover"
@@ -95,9 +74,6 @@ class DiscoveryView:
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize."""
         self.hass = hass
-        # Required for Home Assistant HTTP registration
-        self.extra_urls = []
-        self.cors_allowed = False
 
     async def get(self, request):
         """Handle GET request for camera discovery."""
@@ -129,9 +105,11 @@ class DiscoveryView:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Camera Data Extractor from a config entry."""
     hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = dict(entry.data)
+    # Options (scan interval, ROI, preprocessing...) override the values from the initial setup
+    hass.data[DOMAIN][entry.entry_id] = {**entry.data, **entry.options}
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     # Register services (only once)
     async def handle_capture_frame(call: ServiceCall) -> None:
@@ -153,18 +131,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         roi_width = call.data.get(CONF_ROI_WIDTH)
         roi_height = call.data.get(CONF_ROI_HEIGHT)
 
-        for eid, data in hass.data[DOMAIN].items():
+        for eid, data in list(hass.data[DOMAIN].items()):
             if isinstance(data, dict) and data.get("entity_id") == entity_id:
-                new_data = dict(data)
-                if roi_x is not None:
-                    new_data[CONF_ROI_X] = roi_x
-                if roi_y is not None:
-                    new_data[CONF_ROI_Y] = roi_y
-                if roi_width is not None:
-                    new_data[CONF_ROI_WIDTH] = roi_width
-                if roi_height is not None:
-                    new_data[CONF_ROI_HEIGHT] = roi_height
-                hass.data[DOMAIN][eid] = new_data
+                roi = {
+                    key: value
+                    for key, value in (
+                        (CONF_ROI_X, roi_x),
+                        (CONF_ROI_Y, roi_y),
+                        (CONF_ROI_WIDTH, roi_width),
+                        (CONF_ROI_HEIGHT, roi_height),
+                    )
+                    if value is not None
+                }
+                hass.data[DOMAIN][eid] = {**data, **roi}
+                _persist_roi(hass, eid, roi)
                 _LOGGER.info("Updated ROI for %s", entity_id)
                 break
 
@@ -212,11 +192,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
                 if match_result.found:
                     # Update ROI with matched region
-                    data[CONF_ROI_X] = match_result.x
-                    data[CONF_ROI_Y] = match_result.y
-                    data[CONF_ROI_WIDTH] = match_result.width
-                    data[CONF_ROI_HEIGHT] = match_result.height
-                    hass.data[DOMAIN][eid] = data
+                    roi = {
+                        CONF_ROI_X: match_result.x,
+                        CONF_ROI_Y: match_result.y,
+                        CONF_ROI_WIDTH: match_result.width,
+                        CONF_ROI_HEIGHT: match_result.height,
+                    }
+                    hass.data[DOMAIN][eid] = {**data, **roi}
+                    _persist_roi(hass, eid, roi)
                     _LOGGER.info(
                         "Updated ROI from template match: (%d, %d, %d, %d) confidence: %.1f%%",
                         match_result.x,
@@ -282,7 +265,19 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+def _persist_roi(hass: HomeAssistant, entry_id: str, roi: dict[str, int]) -> None:
+    """Save an ROI change in the entry options so it survives a restart.
+
+    Changing the options triggers the update listener, which reloads the entry with the new ROI.
+    """
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or not roi:
+        return
+    new_options = {**entry.options, **roi}
+    if new_options != dict(entry.options):
+        hass.config_entries.async_update_entry(entry, options=new_options)
+
+
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload config entry."""
-    await async_unload_entry(hass, entry)
-    await async_setup_entry(hass, entry)
+    """Reload config entry (called when its options change)."""
+    await hass.config_entries.async_reload(entry.entry_id)

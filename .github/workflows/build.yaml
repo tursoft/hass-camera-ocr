@@ -40,8 +40,8 @@ jobs:
           flake8 hass_camera_ocr/app --count --select=E9,F63,F7,F82 --show-source --statistics
           flake8 hass_camera_ocr/app --count --exit-zero --max-complexity=10 --max-line-length=120 --statistics
 
-  test:
-    name: Test
+  test-addon:
+    name: Test add-on
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -50,27 +50,45 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
+          # The add-on image (Alpine 3.18) runs Python 3.11
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tests/requirements-addon.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest pytest-cov flask flask-cors pytesseract opencv-python-headless numpy requests
+          pip install -r tests/requirements-addon.txt
 
-      - name: Install Tesseract
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+      - name: Run add-on tests
+        run: pytest tests/addon
 
-      - name: Run tests
+  test-integration:
+    name: Test HA integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          # Python of the Home Assistant release pinned in tests/requirements-integration.txt
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: tests/requirements-integration.txt
+
+      - name: Install dependencies
         run: |
-          cd hass_camera_ocr
-          python -c "from app.server import app, CameraProcessor, CameraConfig; print('Import test passed')"
-        continue-on-error: true
+          python -m pip install --upgrade pip
+          pip install -r tests/requirements-integration.txt
+
+      - name: Run integration tests
+        run: pytest tests/integration
 
   build:
     name: Build ${{ matrix.arch }}
-    needs: [lint, test]
+    needs: [lint, test-addon, test-integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read

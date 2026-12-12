@@ -1,277 +1,84 @@
-# CLAUDE.md - Project Guidelines for Camera OCR
+# CLAUDE.md
 
-## Project Overview
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Camera OCR** (formerly Camera Data Extractor) is a Home Assistant add-on and custom integration that extracts numeric values from IP camera video streams using OCR (Optical Character Recognition). It's designed for monitoring displays like boiler temperatures, pressure gauges, energy meters, or any device with a digital/analog display.
+## What this is
 
-**Repository**: https://github.com/tursoft/hass-camera-ocr
-**Author**: Muhammet Turşak (tursoft@gmail.com)
+**Camera OCR** reads a number from a device display that an IP camera watches and exposes it in Home Assistant.
 
-## Project Structure
+- The main use case is the 7-segment temperature display of a combi boiler ("Kombi").
+- Repository: https://github.com/tursoft/hass-camera-ocr
 
-```
-hass-camera-ocr/
-├── hass_camera_ocr/              # Home Assistant Add-on
-│   ├── app/
-│   │   └── server.py             # Main Flask application (Web UI + API + OCR processing)
-│   ├── rootfs/
-│   │   └── etc/
-│   │       ├── nginx/nginx.conf  # Nginx reverse proxy config
-│   │       └── services.d/       # s6-overlay service scripts
-│   ├── config.yaml               # Add-on configuration schema
-│   ├── build.yaml                # Multi-arch build configuration
-│   ├── Dockerfile                # Container build instructions
-│   ├── CHANGELOG.md              # Version history
-│   └── DOCS.md                   # Add-on documentation
-├── custom_components/
-│   └── hass_camera_ocr/          # HACS Custom Integration
-│       ├── __init__.py
-│       ├── manifest.json
-│       ├── sensor.py
-│       └── ...
-├── .github/workflows/
-│   └── build.yaml                # CI/CD for multi-arch Docker builds
-├── README.md                     # Main documentation
-├── repository.json               # Add-on repository metadata
-└── hacs.json                     # HACS integration metadata
-```
+The repo ships **two independent implementations that share no code**:
 
-## Architecture
+| | Add-on: `hass_camera_ocr/` (main product) | Custom integration: `custom_components/hass_camera_ocr/` |
+|---|---|---|
+| Runs | Own container (Alpine 3.18, Python 3.11). Flask on :5000 behind nginx ingress on :8099, run by s6-overlay | Inside HA core (Python 3.14 for HA 2026.10) |
+| OCR | Provider registry. Local: `opencv-segments`, tesseract, easyocr, paddleocr, ml. Cloud OCR. AI vision (OpenAI, Anthropic, Google, Ollama, …) | pytesseract only. HA OS core has no tesseract binary |
+| Output to HA | Pushes `sensor.camera_ocr_<name>_value`, `_text` and `_confidence` through the Supervisor REST API. These are state-only: no unique_id, and they are gone after an HA restart until the next push | A real `SensorEntity` with unique_id, device, device_class and state_class |
+| Configured in | The add-on web UI, saved to `/config/hass_camera_ocr/cameras.json` | Config flow + options flow |
 
-### Add-on Architecture
+## Add-on architecture (`hass_camera_ocr/app/`)
 
-1. **Flask Web Server** (`server.py`):
-   - Serves the admin web UI (single-page application embedded in Python)
-   - REST API endpoints for camera management, values, history, templates
-   - OCR processing engine using OpenCV and Tesseract
-   - Template matching for ROI tracking across camera movements
-   - ONVIF discovery + port scanning for camera detection
+- **`server.py`**: thin entry point. Creates the Flask app and a `CameraProcessor`, calls `register_routes`.
+- **`processor.py`**: `CameraProcessor`, the core.
+  - Loads the cameras and runs the background `run_loop`.
+  - Captures frames: RTSP through OpenCV/FFmpeg over TCP, HTTP snapshots through `requests`.
+  - `preprocess_image`, then `extract_value`: runs every provider configured for the camera on the ROI crop.
+  - `_select_best_result` prefers an in-range value over a higher-confidence one.
+  - Writes history and pushes the result to HA.
+- **`ocr_providers/`**: `PROVIDER_REGISTRY` maps a name to `run(roi_frame, camera, provider_config, preprocess_fn) -> ProviderResult`. `opencv_segments.py` is the 7-segment recognizer used for the boiler.
+- **`services/`**:
+  - `ai_services/`: vision-LLM and cloud OCR calls;
+  - `ha_integration.py`: the Supervisor push;
+  - template and view matchers, which re-find the ROI when the camera moves; ML.
+- **`routes/`**: one module per area (cameras, values, capture, templates, views, discovery, AI, ML, PTZ, system, saved ROIs). The Web UI is the single page `templates/index.html`.
+- **`models.py`**: dataclasses (`CameraConfig`, `ProviderResult`, `ExtractedValue`, …).
+- **`config.py`**: paths (overridable through the `CONFIG_PATH`, `DATA_PATH` and `OPTIONS_PATH` env vars), feature flags and `VERSION`.
+- Persistent data lives in `/config/hass_camera_ocr/`, so it survives an add-on reinstall.
+- The modules import each other as top-level modules (`from config import …`). `hass_camera_ocr/app` is the import root.
 
-2. **Nginx Reverse Proxy**:
-   - Handles ingress traffic from Home Assistant
-   - Proxies requests to Flask on port 5000
+## Commands
 
-3. **s6-overlay Services**:
-   - `camera-extractor`: Runs the Flask application
-   - `nginx`: Runs the reverse proxy
-
-4. **Persistent Storage**:
-   - Camera config stored in `/config/hass_camera_ocr/cameras.json`
-   - Templates stored in `/config/hass_camera_ocr/templates/`
-   - Survives add-on uninstall/reinstall
-
-### Key Components in server.py
-
-| Component | Purpose |
-|-----------|---------|
-| `CameraConfig` | Dataclass for camera configuration |
-| `ExtractedValue` | Dataclass for OCR results |
-| `TemplateMatcher` | ROI tracking with scale/rotation invariance |
-| `ONVIFDiscovery` | WS-Discovery for ONVIF cameras |
-| `PortScanner` | Port scanning for non-ONVIF cameras |
-| `CameraProcessor` | Main processing loop, capture, OCR extraction |
-
-### Web UI Pages
-
-1. **Dashboard**: Live extracted values, value history (last 20 readings)
-2. **Cameras**: CRUD operations for camera management
-3. **Live Preview**: ROI selection with zoom/rotation, visual feedback
-4. **Templates**: Template management for auto-tracking ROI
-5. **Discovery**: Network scan for cameras (ONVIF + port scan)
-
-## Development Rules
-
-### Version Management
-
-- **Always update these files when version changes**:
-  - `hass_camera_ocr/config.yaml` (version field)
-  - `hass_camera_ocr/CHANGELOG.md` (add new version section)
-  - `custom_components/hass_camera_ocr/manifest.json` (version field)
-  - `README.md` (version badge)
-
-### Auto Version Bump & Git Push
-
-**IMPORTANT: After each successfully completed prompt/task, Claude MUST:**
-
-1. Bump the version number (increment patch version)
-2. Update all version files listed above
-3. Add changelog entry describing the changes
-4. **Generate/update architectural diagrams and screen mockups** (see Documentation section below)
-5. Commit all changes with descriptive message
-6. Push to git
-
-**Manual script available**: `scripts/bump-version.ps1 -Message "description"`
-
-**Or do it manually**:
 ```bash
-# 1. Increment patch version in all files (e.g., 1.2.9 -> 1.2.10)
-# 2. Add changelog entry
-# 3. Update docs/diagrams if architecture changed
-# 4. Commit and push
-git add -A
-git commit -m "Feature description (v1.2.10)
+# Add-on tests (Python 3.11 like the image)
+uv venv .venv --python 3.11 && uv pip install -r tests/requirements-addon.txt
+.venv/Scripts/python -m pytest tests/addon                               # .venv/bin/python on Linux/macOS
+.venv/Scripts/python -m pytest tests/addon/test_opencv_segments.py -k 58   # single test
 
-Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>"
-git push
+# Integration tests (Python 3.14; the requirements pin Home Assistant). On Windows see .claude/rules/testing.md
+pip install -r tests/requirements-integration.txt && pytest tests/integration
+
+# Lint gate used by CI
+flake8 hass_camera_ocr/app --count --select=E9,F63,F7,F82 --show-source --statistics
 ```
 
-### Documentation Updates
+CI (`.github/workflows/build.yaml`) runs lint and both test suites. All three must pass before the multi-arch add-on images are built and pushed to `ghcr.io/tursoft/hass-camera-ocr-<arch>`.
 
-**Before each version upgrade, Claude MUST update documentation:**
+## Rules
 
-1. **Architectural Diagrams** (`docs/diagrams/`):
-   - `architecture.mermaid` - System architecture diagram
-   - `data-flow.mermaid` - Data flow diagram
-   - `component-diagram.mermaid` - Component interactions
-   - Update these diagrams when architecture changes
+Claude Code loads `.claude/rules/*.md` automatically. The path-scoped ones load when you work on matching files.
 
-2. **Generate High-Definition PNG files from Mermaid diagrams:**
-   ```bash
-   cd docs/diagrams
-   npx -y @mermaid-js/mermaid-cli -i architecture.mermaid -o architecture.png -b transparent -s 3
-   npx -y @mermaid-js/mermaid-cli -i data-flow.mermaid -o data-flow.png -b transparent -s 3
-   npx -y @mermaid-js/mermaid-cli -i component-diagram.mermaid -o component-diagram.png -b transparent -s 3
-   ```
-   - `-s 3` flag generates high-definition images (3x scale)
-   - `-b transparent` makes background transparent
+- [.claude/rules/release.md](.claude/rules/release.md): **after every completed task**, do all of the following:
+  - bump the patch version in its five places and write the changelog entry;
+  - update and regenerate the diagrams;
+  - commit and push.
+- [.claude/rules/testing.md](.claude/rules/testing.md): test layout and fixtures, the Windows limits of the HA test harness, CI, and the manual release checks.
+- [.claude/rules/ocr-pipeline.md](.claude/rules/ocr-pipeline.md): the provider contract and the 7-segment recognizer's invariants. Each one came from a misread that is now tested.
+- [.claude/rules/ha-integration.md](.claude/rules/ha-integration.md): HA 2026 pitfalls in the custom integration (options flow, float selectors, polling, views, manifest).
+- [.claude/rules/security.md](.claude/rules/security.md): credential redaction, secret masking, and the Supervisor token.
 
-3. **Screen Mockups** (`docs/mockups/`):
-   - Update screenshots/mockups when UI changes
-   - Document new UI features with annotated screenshots
-   - Keep `docs/images/` folder updated with current screenshots
+## Conventions
 
-4. **Documentation Files**:
-   - `README.md` - Main documentation
-   - `hass_camera_ocr/DOCS.md` - Add-on specific docs
-   - Update feature lists and configuration examples
-
-### Commit Conventions
-
-- Auto commit and push after each completed task
-- Use descriptive commit messages with version number
-- Include `Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>`
-
-### Code Style
-
-- Single-file architecture for `server.py` (embedded HTML/CSS/JS)
-- Use relative API paths (`api/...` not `/api/...`) for Home Assistant ingress compatibility
-- All CSS in `<style>` block, all JS in `<script>` block within the HTML template
-
-### Docker/Add-on
-
-- Use `opencv-python-headless` via pip (not Alpine's py3-opencv)
-- Include FFmpeg for RTSP stream support
-- Map `/config:rw` and `/addon_config:rw` for persistent storage
-
-## User Requirements Summary
-
-### Core Functionality
-- Extract numeric values from IP camera streams using OCR
-- Support RTSP and HTTP video streams
-- Define Region of Interest (ROI) for extraction
-- Template matching for auto-tracking ROI when camera moves/rotates
-
-### UI/UX Requirements
-1. **Add Camera Dialog**:
-   - Toggle between "Full URL" and "Build URL" modes
-   - Bidirectional URL parsing (URL ↔ components)
-   - Unit preset dropdown (°C, °F, bar, psi, %, V, W, etc.) - easy to select common units
-
-2. **Live Preview**:
-   - Zoom controls (mouse wheel, +/- buttons, up to 400%)
-   - Rotation controls (rotate left/right by 90°)
-   - ROI rectangle drawing at exact cursor position
-   - Visual overlay showing ROI borders and extracted value
-
-3. **Dashboard**:
-   - Live extracted values display
-   - Value history table (last 20 readings per camera)
-   - Tabs to switch between cameras in history view
-
-4. **Camera Discovery**:
-   - ONVIF WS-Discovery for compatible cameras
-   - Port scanning fallback for non-ONVIF cameras
-   - Combined results from both methods
-
-### Technical Requirements
-- Persistent storage survives uninstall/reinstall
-- FFmpeg support for RTSP streams
-- TCP transport for reliable RTSP connections
-- Connection timeouts to prevent hanging
-- Detailed logging for debugging
-
-## API Endpoints
-
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/cameras` | GET | List all cameras |
-| `/api/cameras` | POST | Add new camera |
-| `/api/cameras/<name>` | PUT | Update camera |
-| `/api/cameras/<name>` | DELETE | Delete camera |
-| `/api/values` | GET | Get current extracted values |
-| `/api/history` | GET | Get value history for all cameras |
-| `/api/history/<name>` | GET | Get history for specific camera |
-| `/api/capture/<name>` | GET | Capture frame from camera |
-| `/api/templates` | GET | List templates |
-| `/api/templates` | POST | Save template |
-| `/api/templates/<name>` | DELETE | Delete template |
-| `/api/discover` | POST | Discover cameras on network |
-| `/api/test-extraction` | POST | Test OCR on uploaded image |
-
-## Common Issues & Solutions
-
-### RTSP Stream Fails
-- Add FFmpeg to Dockerfile
-- Use TCP transport: `OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp`
-- Add connection timeouts
-
-### API Returns 404
-- Use relative paths (`api/...`) not absolute (`/api/...`)
-- Required for Home Assistant ingress compatibility
-
-### Camera Discovery Finds Nothing
-- ONVIF multicast may not work in Docker
-- Port scanner added as fallback
-- Check network connectivity between container and cameras
-
-### ROI Drawing Offset
-- Fixed with proper mouse position calculation
-- Account for CSS transforms and zoom level
-
-## Version History Highlights
-
-| Version | Key Changes |
-|---------|-------------|
-| 1.0.0 | Initial release |
-| 1.0.1 | OpenCV/s6 fixes for Alpine Linux |
-| 1.1.0 | Full admin web UI, visual ROI selection, template matching |
-| 1.1.1 | Fix API URLs for ingress compatibility |
-| 1.1.2 | Persistent storage in /config directory |
-| 1.2.0 | Renamed to Camera OCR, repository to hass-camera-ocr |
-| 1.2.1 | URL Builder with bidirectional parsing |
-| 1.2.2 | FFmpeg support for RTSP streams |
-| 1.2.4 | Zoom/rotation controls, ROI drawing fix |
-| 1.2.5 | Value history, unit presets, improved discovery |
-| 1.2.6 | ROI move/resize, improved OCR accuracy |
-| 1.2.7 | Discovery previews, auto-populate Add Camera dialog |
-| 1.2.8 | PTZ controls, AI integration (OpenAI, Anthropic, Google, Ollama) |
-| 1.2.9 | Version bump, auto-bump script added |
-| 1.2.10 | Persistent history, saved ROI thumbnails, loading indicator |
-| 1.2.11 | Test ROI button, Test All ROIs, improved OCR preprocessing |
-| 1.2.12 | Cloud OCR providers (Google Vision, Azure, AWS), low confidence indicators |
-| 1.2.31 | EasyOCR and PaddleOCR local OCR providers |
-
-## Testing Checklist
-
-Before releasing:
-- [ ] Add-on installs without errors
-- [ ] Web UI loads via ingress
-- [ ] Camera can be added and configured
-- [ ] Live preview captures frames
-- [ ] ROI selection works correctly
-- [ ] OCR extracts values
-- [ ] Values display on dashboard
-- [ ] History updates with new readings
-- [ ] Camera discovery finds cameras
-- [ ] Settings persist after add-on restart
-- [ ] Settings persist after add-on reinstall
+- **Web UI calls must use relative paths** (`api/...`, never `/api/...`). Ingress serves the UI under a token prefix, so absolute paths return 404.
+- **RTSP**:
+  - FFmpeg is in the image;
+  - capture uses `OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp` plus timeouts so a dead camera cannot hang the loop.
+- **Docker**:
+  - install `opencv-python-headless` through pip, not Alpine's `py3-opencv`;
+  - map `/config:rw` and `/addon_config:rw`.
+- **Camera discovery**: ONVIF multicast often fails inside Docker, so the port scanner is the fallback.
+- **Owner's UI requirements**:
+  - the Add Camera dialog toggles between full-URL and URL-builder modes, both parsing the other, and offers unit presets;
+  - Live Preview has zoom up to 400%, 90° rotation, and ROI drawing exactly at the cursor;
+  - the dashboard shows live values and the last 20 readings per camera.

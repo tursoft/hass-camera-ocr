@@ -1,0 +1,5 @@
+# HA custom integration test suite (tests/integration) - Python 3.14
+# The plugin pins Home Assistant itself (0.13.375 -> homeassistant 2026.10.4); bump it together.
+pytest-homeassistant-custom-component==0.13.375
+opencv-python-headless
+pytesseract

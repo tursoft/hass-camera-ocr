@@ -32,7 +32,8 @@ class OCREngine:
 
     def __init__(self, decimal_places: int = 1) -> None:
         """Initialize the OCR engine."""
-        self.decimal_places = decimal_places
+        # Config-flow NumberSelectors return floats; round() needs an int
+        self.decimal_places = int(decimal_places)
 
     def extract_value(
         self,
@@ -53,7 +54,7 @@ class OCREngine:
         try:
             # Crop to ROI if specified
             if roi and roi[2] > 0 and roi[3] > 0:
-                x, y, w, h = roi
+                x, y, w, h = (int(v) for v in roi)
                 # Ensure ROI is within image bounds
                 img_h, img_w = image.shape[:2]
                 x = max(0, min(x, img_w - 1))
@@ -250,7 +251,7 @@ class MultiValueOCREngine(OCREngine):
         try:
             # Crop to ROI if specified
             if roi and roi[2] > 0 and roi[3] > 0:
-                x, y, w, h = roi
+                x, y, w, h = (int(v) for v in roi)
                 img_h, img_w = image.shape[:2]
                 x = max(0, min(x, img_w - 1))
                 y = max(0, min(y, img_h - 1))

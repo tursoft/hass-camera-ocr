@@ -11,32 +11,34 @@ from ocr_providers import ai_providers
 from models import ProviderResult
 from config import logger
 
-import re
-import cv2
+from collections import Counter
 
 
 def _run_opencv_segments(roi_frame, camera, provider_config, preprocess_fn):
-    """Run OpenCV 7-segment display recognition."""
+    """Run OpenCV 7-segment display recognition.
+
+    Each preprocessing method gives one reading and the value most readings agree on wins
+    (ties go to the higher confidence). Picking the single most confident reading instead
+    lets one noisy variant that dropped a digit ("8" instead of "28") beat the others.
+    The recogniser normalises polarity itself, so inverted copies are not needed.
+    """
     try:
-        best_value, best_raw, best_conf = None, '', 0
         methods = ['auto', 'threshold', 'invert'] if (camera.preprocessing or 'auto') == 'auto' else [camera.preprocessing]
 
+        readings = []  # (value, raw_text, confidence)
         for method in methods:
-            processed = preprocess_fn(roi_frame, method)
-            # Try both normal and inverted
-            for variant in [processed, cv2.bitwise_not(processed)]:
-                try:
-                    value, raw_text, confidence = recognize_7segment_digits(variant)
-                    if value is not None and confidence > best_conf:
-                        best_value, best_raw, best_conf = value, raw_text, confidence
-                    if best_conf > 80:
-                        break
-                except:
-                    continue
-            if best_conf > 80:
-                break
+            try:
+                value, raw_text, confidence = recognize_7segment_digits(preprocess_fn(roi_frame, method))
+            except Exception as e:  # one failing variant must not stop the others
+                logger.debug(f"OpenCV segments ({method}) error: {e}")
+                continue
+            if value is not None:
+                readings.append((value, raw_text, float(confidence)))
 
-        if best_value is not None:
+        if readings:
+            votes = Counter(r[0] for r in readings)
+            best_value = max(votes, key=lambda v: (votes[v], max(r[2] for r in readings if r[0] == v)))
+            _, best_raw, best_conf = max((r for r in readings if r[0] == best_value), key=lambda r: r[2])
             return ProviderResult(
                 provider='opencv-segments',
                 value=best_value,

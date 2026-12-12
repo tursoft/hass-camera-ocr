@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 import threading
@@ -11,6 +12,11 @@ import cv2
 import numpy as np
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def redact_url(url: str | None) -> str:
+    """Return ``url`` with any ``user:password@`` part masked (for logs and state attributes)."""
+    return re.sub(r"(?<=://)[^/@\s]+@", "***@", url or "")
 
 
 @dataclass
@@ -157,7 +163,7 @@ class CameraProcessor:
     @property
     def stream_url(self) -> str:
         """Return the stream URL (without credentials)."""
-        return self._stream_url
+        return redact_url(self._stream_url)
 
 
 class CameraProcessorPool:

@@ -30,6 +30,11 @@ from services.ha_integration import HomeAssistantIntegration
 from ocr_providers import PROVIDER_REGISTRY
 
 
+def redact_url(url: str) -> str:
+    """Return `url` with any `user:password@` part masked, for logging."""
+    return re.sub(r'(?<=://)[^/@\s]+@', '***@', url or '')
+
+
 class CameraProcessor:
     """Process camera streams and extract values with template matching support."""
 
@@ -233,7 +238,7 @@ class CameraProcessor:
                 if parsed.query:
                     clean_url += f"?{parsed.query}"
 
-            logger.info(f"Fetching HTTP image: {clean_url[:50]}...")
+            logger.info(f"Fetching HTTP image: {redact_url(clean_url)[:80]}...")
 
             response = requests.get(
                 url,
@@ -264,7 +269,8 @@ class CameraProcessor:
         except requests.exceptions.ConnectionError as e:
             return None, f"Connection failed: {str(e)}"
         except requests.exceptions.HTTPError as e:
-            status = e.response.status_code if e.response else 'unknown'
+            # A failed Response is falsy, so compare with None to keep the real status code
+            status = e.response.status_code if e.response is not None else 'unknown'
             if status == 401:
                 return None, "Authentication failed - check username/password"
             elif status == 403:
@@ -297,7 +303,7 @@ class CameraProcessor:
         """Capture a frame from camera."""
         try:
             url = self.get_authenticated_url(camera)
-            logger.info(f"Capturing frame from: {url[:50]}...")
+            logger.info(f"Capturing frame from: {redact_url(url)[:80]}...")
 
             if url.lower().startswith('http://') or url.lower().startswith('https://'):
                 frame, error = self._capture_http_image(url, camera.username, camera.password)
@@ -310,7 +316,7 @@ class CameraProcessor:
             cap = self._open_video_capture(url)
 
             if not cap.isOpened():
-                logger.error(f"Failed to open stream: {url[:50]}...")
+                logger.error(f"Failed to open stream: {redact_url(url)[:80]}...")
                 return None, "Failed to open stream. Check URL, credentials and network connectivity."
 
             frame = None
@@ -322,7 +328,7 @@ class CameraProcessor:
             cap.release()
 
             if not ret or frame is None:
-                logger.error(f"Failed to read frame from: {url[:50]}...")
+                logger.error(f"Failed to read frame from: {redact_url(url)[:80]}...")
                 return None, "Stream opened but failed to read frame"
 
             logger.info(f"Successfully captured frame: {frame.shape}")
@@ -340,7 +346,7 @@ class CameraProcessor:
                 protocol, rest = url.split("://", 1)
                 full_url = f"{protocol}://{username}:{password}@{rest}"
 
-            logger.info(f"Capturing frame from URL: {full_url[:50]}...")
+            logger.info(f"Capturing frame from URL: {redact_url(full_url)[:80]}...")
 
             if full_url.lower().startswith('http://') or full_url.lower().startswith('https://'):
                 frame, error = self._capture_http_image(full_url, username, password)
@@ -353,7 +359,7 @@ class CameraProcessor:
             cap = self._open_video_capture(full_url)
 
             if not cap.isOpened():
-                logger.error(f"Failed to open stream: {full_url[:50]}...")
+                logger.error(f"Failed to open stream: {redact_url(full_url)[:80]}...")
                 return None, "Failed to open stream. Check URL, credentials and network connectivity."
 
             frame = None
@@ -365,7 +371,7 @@ class CameraProcessor:
             cap.release()
 
             if not ret or frame is None:
-                logger.error(f"Failed to read frame from: {full_url[:50]}...")
+                logger.error(f"Failed to read frame from: {redact_url(full_url)[:80]}...")
                 return None, "Stream opened but failed to read frame"
 
             logger.info(f"Successfully captured frame: {frame.shape}")
@@ -409,9 +415,12 @@ class CameraProcessor:
         else:
             gray = image.copy()
 
-        # Add padding to prevent digit cutoff at edges
+        # Add padding to prevent digit cutoff at edges. Replicate the edge instead of painting it
+        # white: a white frame around a dark display swallows its digits in contour detection,
+        # and whatever sits on the ROI edge (panel, bezel, artefacts) stays connected to the
+        # border, where the 7-segment reader discards it.
         pad = 15
-        gray = cv2.copyMakeBorder(gray, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
+        gray = cv2.copyMakeBorder(gray, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
 
         # Scale up small images significantly for better OCR
         h, w = gray.shape[:2]
@@ -602,8 +611,8 @@ class CameraProcessor:
                 roi_frame = self._rotate_image(roi_frame, roi_rotation)
                 logger.debug(f"Applied ROI rotation: {roi_rotation} degrees")
 
-            # Determine which providers to use
-            providers = camera.ocr_providers if camera.ocr_providers else ['tesseract']
+            # Determine which providers to use (copy: never mutate the camera's own list)
+            providers = list(camera.ocr_providers) if camera.ocr_providers else ['tesseract']
             if camera.ai_enabled_for_ocr and camera.ai_provider != 'none':
                 if camera.ai_provider not in providers:
                     providers.append(camera.ai_provider)
@@ -700,7 +709,7 @@ class CameraProcessor:
                 roi_frame = self._rotate_image(roi_frame, roi_rotation)
 
             if camera and camera.ocr_providers:
-                providers = camera.ocr_providers
+                providers = list(camera.ocr_providers)
             else:
                 providers = ['tesseract']
 
